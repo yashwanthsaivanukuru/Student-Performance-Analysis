@@ -20,6 +20,10 @@ def generate_dataset_context(df):
         ["mean", "count"]
     )
 
+    from statistical_analysis import generate_group_analyses, perform_hypothesis_tests
+    groups = generate_group_analyses(df)
+    tests = perform_hypothesis_tests(df)
+    tests["Adjusted P-Value"] = (tests["P-Value"] * len(tests)).clip(upper=1)
     context = f"""
     Dataset: Student Academic Performance
     Subject: Portuguese Language
@@ -44,7 +48,13 @@ def generate_dataset_context(df):
     Academic performance categories:
     {performance_counts.to_string()}
 
-    Grade definitions:
+    Family support, gender and internet group statistics:
+    {groups['Family Support'].to_string(index=False)}
+    {groups['Gender'].to_string(index=False)}
+    {groups['Internet Access'].to_string(index=False)}
+    Six hypothesis tests (Bonferroni adjusted p-values):
+    {tests[['Hypothesis','P-Value','Adjusted P-Value']].to_string(index=False)}
+    Grade definitions (valid scale 0–20, observed ranges may differ):
     G1 = First period grade
     G2 = Second period grade
     G3 = Final grade
@@ -84,6 +94,8 @@ def ask_research_assistant(df, question, model):
     - Base your findings on the provided statistics.
     - Include relevant numerical evidence.
     - Do not invent statistics or results.
+    - Do not claim assumptions were checked or models validated unless results are supplied.
+    - Distinguish non-significance from evidence of no effect.
     - Explain findings in clear academic language.
     - Distinguish correlation from causation.
     - Mention relevant limitations.

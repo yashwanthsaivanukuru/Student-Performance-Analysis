@@ -2,7 +2,8 @@ import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
 
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import train_test_split, KFold, cross_validate
+from sklearn.inspection import permutation_importance
 from sklearn.compose import ColumnTransformer
 from sklearn.preprocessing import OneHotEncoder
 from sklearn.pipeline import Pipeline
@@ -138,6 +139,7 @@ def train_models(
     }
 
     results = []
+    cv_rows = []
     trained_models = {}
     model_predictions = {}
 
@@ -156,6 +158,16 @@ def train_models(
             ]
         )
 
+        cv = cross_validate(pipeline, X_train, y_train,
+                            cv=KFold(n_splits=5, shuffle=True, random_state=random_state),
+                            scoring={"MAE":"neg_mean_absolute_error", "RMSE":"neg_root_mean_squared_error", "R2":"r2"},
+                            error_score="raise")
+        row = {"Model": model_name}
+        for metric in ["MAE", "RMSE", "R2"]:
+            values = cv[f"test_{metric}"] * (-1 if metric != "R2" else 1)
+            row[f"{metric} Mean"] = values.mean()
+            row[f"{metric} SD"] = values.std(ddof=1)
+        cv_rows.append(row)
         pipeline.fit(
             X_train,
             y_train
@@ -187,6 +199,8 @@ def train_models(
 
     return {
         "results": results_df,
+        "cv_results": pd.DataFrame(cv_rows),
+        "permutation": pd.DataFrame({"Feature": X_test.columns, "Importance": (pi := permutation_importance(trained_models["Random Forest"], X_test, y_test, scoring="neg_mean_absolute_error", n_repeats=5, random_state=random_state)).importances_mean, "SD": pi.importances_std}).sort_values("Importance", ascending=False),
         "models": trained_models,
         "predictions": model_predictions,
         "y_test": y_test,

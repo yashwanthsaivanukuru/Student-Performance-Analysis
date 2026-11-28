@@ -18,7 +18,9 @@ from statistical_analysis import (
     detect_outliers,
     generate_group_analyses,
     perform_hypothesis_tests,
-    verify_dataset_statistics
+    verify_dataset_statistics,
+    statistical_diagnostics,
+    calculate_effect_sizes
 )
 
 from machine_learning import (
@@ -248,7 +250,9 @@ if page == 'Exploratory Analysis':
 
         sns.histplot(
             df["G3"],
-            bins=20,
+            bins=[i - 0.5 for i in range(22)],
+            binrange=(0, 20),
+            kde_kws={"cut": 0, "clip": (0, 20)},
             kde=True,
             color="royalblue",
             ax=ax
@@ -301,6 +305,7 @@ if page == 'Exploratory Analysis':
             ax=ax
         )
 
+        ax.set_xticks(range(4), [f"{i} (n={sum(df.studytime == i)})" for i in range(1, 5)])
         ax.set_xlabel("Weekly Study Time Category")
         ax.set_ylabel("Final Grade")
 
@@ -364,6 +369,8 @@ if page == 'Group Analysis':
     ax.bar(
         group_summary[group_column].astype(str),
         group_summary["Average_Grade"],
+        yerr=[(group_summary["Average_Grade"]-group_summary["CI_Lower"]).clip(lower=0), (group_summary["CI_Upper"]-group_summary["Average_Grade"]).clip(lower=0)],
+        capsize=4,
         color="steelblue"
     )
 
@@ -374,6 +381,7 @@ if page == 'Group Analysis':
         label="Passing Grade"
     )
 
+    st.caption("Error bars: unadjusted 95% t confidence intervals for group means; not pairwise significance tests.")
     ax.set_title(
         f"Average Final Grade by {selected_group}"
     )
@@ -479,7 +487,7 @@ if page == 'Hypothesis Testing':
     st.header("Formal Hypothesis Testing")
 
     st.write(
-        "Five statistical hypothesis tests investigate "
+        "Six statistical hypothesis tests investigate "
         "associations and differences in academic performance."
     )
 
@@ -558,6 +566,13 @@ if page == 'Hypothesis Testing':
         hide_index=True
     )
 
+    st.subheader("Effect Sizes")
+    st.dataframe(calculate_effect_sizes(df).round(4), hide_index=True, width="stretch")
+    st.subheader("Assumption Checks and Sensitivity Analysis")
+    diagnostics = statistical_diagnostics(df)
+    diagnostics["P-Value"] = diagnostics["P-Value"].map(lambda p: f"{p:.6g}")
+    st.dataframe(diagnostics, hide_index=True, width="stretch")
+    st.caption("Diagnostic and sensitivity p-values are exploratory and not part of the six-test Bonferroni family. Shapiro-Wilk can detect minor departures; Levene assesses variance equality. Independence cannot be verified from these tests. Kruskal-Wallis and Spearman address different estimands from ANOVA and Pearson.")
     st.subheader("Detailed Hypothesis Interpretations")
 
     for _, result in hypothesis_results.iterrows():
@@ -569,6 +584,7 @@ if page == 'Hypothesis Testing':
                 result["Statistical Test"]
             )
 
+            st.write("**Test justification:**", result["Test Justification"])
             st.write(
                 "**Null Hypothesis:**",
                 result["Null Hypothesis (H0)"]
@@ -764,6 +780,9 @@ if page == 'Machine Learning':
         scenario_results = early_results
 
 
+    st.subheader("Five-fold Cross-validation (training data only)")
+    st.dataframe(scenario_results["cv_results"].round(4), hide_index=True, width="stretch")
+    st.caption("Fold means and sample standard deviations; the held-out test set is not used in cross-validation. No hyperparameter tuning was performed.")
     # Select model
 
     selected_model = st.selectbox(
@@ -835,6 +854,11 @@ if page == 'Machine Learning':
         plt.close(fig)
 
 
+    fig, ax = plt.subplots(figsize=(8, 3))
+    ax.hist(y_test.to_numpy() - predictions, bins=20)
+    ax.set(xlabel="Residual (actual minus predicted)", ylabel="Count", title="Residual distribution")
+    st.pyplot(fig)
+    plt.close(fig)
     # Prediction results table
 
     st.subheader("Individual Prediction Results")
@@ -911,6 +935,15 @@ if page == 'Machine Learning':
     )
 
 
+    st.subheader("Held-out Permutation Importance (Random Forest)")
+    perm = scenario_results["permutation"].head(top_n)
+    st.dataframe(perm.round(4), hide_index=True, width="stretch")
+    fig, ax = plt.subplots(figsize=(9, 5))
+    ax.barh(perm.Feature[::-1], perm.Importance[::-1], xerr=perm.SD[::-1])
+    ax.set_xlabel("Increase in MAE after shuffling (grade points)")
+    st.pyplot(fig)
+    plt.close(fig)
+    st.caption("Five shuffles per original feature; bars show shuffle variability, not confidence intervals. Correlated features can mask importance. Do not use this test-set analysis to tune models.")
     # Best performing model
 
     st.subheader("Best Performing Model")
@@ -1154,18 +1187,11 @@ if page == "Research Conclusions":
 
     st.subheader("Hypothesis Testing Conclusions")
 
-    st.markdown("""
-    At a significance level of 0.05, after Bonferroni correction:
-
-    - Study time: Reject the null hypothesis.
-    - Absences: Fail to reject the null hypothesis.
-    - Previous failures: Reject the null hypothesis.
-    - Gender: Reject the null hypothesis.
-    - Internet access: Reject the null hypothesis.
-
-    These findings are subject to the assumptions of the
-    statistical tests.
-    """)
+    conclusions = perform_hypothesis_tests(df)
+    conclusions["Adjusted P-Value"] = (conclusions["P-Value"] * len(conclusions)).clip(upper=1)
+    conclusions["Adjusted Decision"] = conclusions["Adjusted P-Value"].apply(lambda p: "Test inconclusive" if pd.isna(p) else "Reject H0" if p < 0.05 else "Fail to reject H0")
+    st.dataframe(conclusions[["Hypothesis", "Adjusted P-Value", "Adjusted Decision"]], hide_index=True, width="stretch")
+    st.caption("Six primary tests, Bonferroni correction at alpha 0.05. Non-significance is not proof of no effect.")
 
     st.subheader("Machine Learning Findings")
 
@@ -1193,9 +1219,8 @@ if page == "Research Conclusions":
     st.subheader("Critical Evaluation of AI")
 
     st.markdown("""
-    - Ten visible numerical findings from Gemini agreed
-      with independently calculated Python statistics
-      within reporting precision.
+    - Six research responses and four retrospective methodology evaluations were reviewed.
+    - Numerical claims should be compared with the Python verification tables.
     - Weak correlation should not be confused with
       weak statistical power.
     - Observed grade ranges should not be confused
@@ -1213,7 +1238,7 @@ if page == "Research Conclusions":
     - Findings may not generalize to other populations.
     - Observational data cannot establish causal relationships.
     - Some student characteristics are self-reported.
-    - Model evaluation uses a single train-test split.
+    - Model evaluation uses one held-out split and five-fold cross-validation within training data.
     - Some variables may not be available early in the school year.
     - AI responses may contain inaccurate interpretations.
     """)
@@ -1222,7 +1247,7 @@ if page == "Research Conclusions":
 
     st.markdown("""
     - Collect data from additional schools.
-    - Apply cross-validation and hyperparameter tuning.
+    - Explore nested validation, external validation and hyperparameter tuning.
     - Investigate additional academic and socioeconomic factors.
     - Evaluate model fairness across student groups.
     - Improve AI response verification.
