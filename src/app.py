@@ -77,7 +77,8 @@ page = st.sidebar.radio(
         "Machine Learning",
         "AI Verification",
         "AI Research Assistant",
-        "Research Conclusions"
+        "Research Conclusions",
+        "Full Report & PDF Export"
     ]
 )
 
@@ -1258,3 +1259,15 @@ if page == "Research Conclusions":
         "machine learning, data visualization and "
         "AI-assisted research."
     )
+
+
+if page == "Full Report & PDF Export":
+    st.header("Full Report & PDF Export")
+    st.write("Generate the complete PDF using the loaded dataset and project analysis functions.")
+    if st.button("Generate Full PDF Report", type="primary"):
+        from report_export import generate_report
+        with st.spinner("Generating report..."):
+            st.session_state["report_pdf"] = generate_report(raw_df, df, run_machine_learning(df))
+    if "report_pdf" in st.session_state:
+        st.download_button("Download Full Report as PDF", data=st.session_state["report_pdf"], file_name="Student_Academic_Performance_Report.pdf", mime="application/pdf")
+    st.markdown("[GitHub repository](https://github.com/yashwanthsaivanukuru/Student-Performance-Analysis)")
